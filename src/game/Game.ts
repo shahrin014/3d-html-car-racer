@@ -11,9 +11,9 @@ import {
   DAMAGE_IMPULSE_FLOOR,
   DEFAULT_LEVEL,
   DEFAULT_OPPONENT_COUNT,
-  DRIFT_SPARK_MIN_SPEED,
-  DRIFT_SPARK_RATE,
-  DRIFT_SPARK_SLIP_SPEED,
+  DRIFT_SMOKE_MIN_SPEED,
+  DRIFT_SMOKE_RATE,
+  DRIFT_SMOKE_SLIP_SPEED,
   FIXED_STEP,
   IMPACT_SPARK_BASE,
   IMPACT_SPARK_MAX,
@@ -60,7 +60,7 @@ import {
   type Scenery,
 } from './scenery';
 import { buildSkybox, disposeSkyboxes } from './skybox';
-import { createSparkSystem, type SparkSystem } from './sparks';
+import { createVfxSystem, type VfxSystem } from './vfx';
 import {
   buildFrames,
   generateCircuit,
@@ -170,10 +170,10 @@ export class Game {
   private readonly carTarget = new THREE.Vector3();
   private readonly visualPose = createSmoothedPose();
   private readonly chaseRig = createChaseRig();
-  private readonly sparks: SparkSystem;
-  private driftSparkAccumulator = 0;
-  private readonly sparkPoint = new THREE.Vector3();
-  private readonly sparkDirection = new THREE.Vector3();
+  private readonly vfx: VfxSystem;
+  private driftSmokeAccumulator = 0;
+  private readonly smokePoint = new THREE.Vector3();
+  private readonly smokeDirection = new THREE.Vector3();
 
   constructor(
     container: HTMLElement,
@@ -218,7 +218,7 @@ export class Game {
     this.scene.environmentIntensity = 0.45;
 
     this.clockLights();
-    this.sparks = createSparkSystem(this.scene);
+    this.vfx = createVfxSystem(this.scene);
 
     this.seed = seed;
     let circuit: Circuit;
@@ -414,8 +414,8 @@ export class Game {
     this.wheelSpin = 0;
     this.brake = false;
     this.drift = false;
-    this.driftSparkAccumulator = 0;
-    this.sparks.clear();
+    this.driftSmokeAccumulator = 0;
+    this.vfx.clear();
     if (this.pendingPhysics) {
       this.physics = this.pendingPhysics;
       this.pendingPhysics = null;
@@ -453,8 +453,8 @@ export class Game {
     this.speed = 0;
     this.damage = 0;
     this.jumpFailTime = 0;
-    this.driftSparkAccumulator = 0;
-    this.sparks.clear();
+    this.driftSmokeAccumulator = 0;
+    this.vfx.clear();
     const first = this.frames[0];
     if (this.physics && first) {
       this.physics.reset(first);
@@ -599,7 +599,7 @@ export class Game {
     this.scenery?.dispose();
     this.skyboxRevision += 1;
     disposeSkyboxes();
-    this.sparks.dispose();
+    this.vfx.dispose();
     this.cockpit.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -753,7 +753,7 @@ export class Game {
     }
     this.updateCarVisuals(delta);
     this.updateOpponentVisuals(delta);
-    this.updateSparks(delta);
+    this.updateVfx(delta);
     this.updateCamera(delta);
     this.renderer.render(this.scene, this.camera);
     this.report();
@@ -835,7 +835,7 @@ export class Game {
         const count = Math.round(
           IMPACT_SPARK_BASE + impact.magnitude * IMPACT_SPARK_PER_IMPULSE,
         );
-        this.sparks.burst(
+        this.vfx.burst(
           impact.position,
           impact.normal,
           Math.min(IMPACT_SPARK_MAX, count),
@@ -938,33 +938,33 @@ export class Game {
   }
 
   /**
-   * Drift sparks come from the rear tyres only while the body is actually
+   * Tyre smoke comes from the rear tyres only while the body is actually
    * sliding, not merely because the drift control is held.
    */
-  private updateSparks(delta: number): void {
+  private updateVfx(delta: number): void {
     if (this.state === 'racing' && !this.reducedMotion.matches) {
-      this.emitDriftSparks(delta);
+      this.emitDriftSmoke(delta);
     }
     if (this.state !== 'paused') {
-      this.sparks.update(delta);
+      this.vfx.update(delta);
     }
   }
 
-  private emitDriftSparks(delta: number): void {
+  private emitDriftSmoke(delta: number): void {
     const physics = this.physics;
     if (!this.drift || !physics) {
-      this.driftSparkAccumulator = 0;
+      this.driftSmokeAccumulator = 0;
       return;
     }
     const state = physics.read();
-    if (state.speed < DRIFT_SPARK_MIN_SPEED) {
-      this.driftSparkAccumulator = 0;
+    if (state.speed < DRIFT_SMOKE_MIN_SPEED) {
+      this.driftSmokeAccumulator = 0;
       return;
     }
     this.carRight.set(1, 0, 0).applyQuaternion(state.quaternion);
     const slip = Math.abs(state.velocity.dot(this.carRight));
-    if (slip < DRIFT_SPARK_SLIP_SPEED) {
-      this.driftSparkAccumulator = 0;
+    if (slip < DRIFT_SMOKE_SLIP_SPEED) {
+      this.driftSmokeAccumulator = 0;
       return;
     }
     const frame = this.frames[this.lastFrameIndex] ?? this.frameAt(this.s);
@@ -973,27 +973,27 @@ export class Game {
       this.carUp.dot(frame.up) < 0.2 ||
       state.position.distanceTo(frame.position) > TRACK_WIDTH
     ) {
-      this.driftSparkAccumulator = 0;
+      this.driftSmokeAccumulator = 0;
       return;
     }
 
     const intensity = clamp(slip / 4, 0.35, 1);
-    this.driftSparkAccumulator += delta * DRIFT_SPARK_RATE * intensity;
-    const perWheel = Math.floor(this.driftSparkAccumulator);
+    this.driftSmokeAccumulator += delta * DRIFT_SMOKE_RATE * intensity;
+    const perWheel = Math.floor(this.driftSmokeAccumulator);
     if (perWheel <= 0) {
       return;
     }
-    this.driftSparkAccumulator -= perWheel;
+    this.driftSmokeAccumulator -= perWheel;
 
-    // Spark debris trails behind the car and is flung to the outside of the
-    // slide, the way a tyre scrubbing sideways throws it.
-    this.sparkDirection.copy(state.velocity).normalize().multiplyScalar(-1);
+    // Smoke trails behind the car and drifts to the outside of the slide,
+    // the way a tyre scrubbing sideways throws it.
+    this.smokeDirection.copy(state.velocity).normalize().multiplyScalar(-1);
     const outside = Math.sign(state.velocity.dot(this.carRight));
-    this.sparkDirection
+    this.smokeDirection
       .addScaledVector(this.carRight, outside * 0.35)
       .normalize();
-    if (!Number.isFinite(this.sparkDirection.x)) {
-      this.sparkDirection.set(0, 0, -1);
+    if (!Number.isFinite(this.smokeDirection.x)) {
+      this.smokeDirection.set(0, 0, -1);
     }
 
     // The rear pair comes first in the car's wheel list.
@@ -1002,9 +1002,9 @@ export class Game {
       if (!wheel) {
         continue;
       }
-      wheel.getWorldPosition(this.sparkPoint);
-      this.sparkPoint.addScaledVector(this.carUp, -WHEEL_RADIUS + 0.02);
-      this.sparks.spray(this.sparkPoint, this.sparkDirection, perWheel);
+      wheel.getWorldPosition(this.smokePoint);
+      this.smokePoint.addScaledVector(this.carUp, -WHEEL_RADIUS + 0.02);
+      this.vfx.smoke(this.smokePoint, this.smokeDirection, perWheel);
     }
   }
 
