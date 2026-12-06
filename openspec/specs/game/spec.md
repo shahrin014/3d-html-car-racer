@@ -960,7 +960,7 @@ restore normal grip and centre the car again.
 - **THEN** the nose points further off the tangent than normal steering
 - **AND** the car travels wider toward the outside of the turn
 - **AND** it does not spin out or leave the guide
-- **AND** sparks fly from the rear tyres while they are sliding sideways
+- **AND** tyre smoke drifts from the rear wheels while they are sliding sideways
 
 #### Scenario: Releasing the drift
 
@@ -1021,7 +1021,7 @@ value SHALL NOT end the race or reset the lap.
 - **GIVEN** the device requests reduced motion
 - **WHEN** an impact occurs
 - **THEN** damage still increases
-- **AND** camera rattle and spark animation are suppressed
+- **AND** camera rattle and particle animation are suppressed
 
 ### Requirement: The car is rescued rather than failing
 
